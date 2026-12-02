@@ -36,11 +36,10 @@ def GL(us,th,kk,stm):
         if not ad and tak:caps.append([path[0],sq,0,tak,path])
     for m in RG(32):
         if not us>>m&1:continue
-        fi,la=0,3
+        kg=kk>>m&1;fi=(stm*2)*(1-kg);la=fi+1+2*kg
         for d in RG(fi,la+1):
             ld=JU[m*4+d];md=ST[m*4+d]
             if ld<0 or o>>ld&1 or not th>>md&1:continue
-            kg=kk>>m&1
             if not kg and cw>>ld&1:caps.append([m,ld,1,1<<md,[m,ld]])
             else:rc(ld,1<<md,fi,la,[m,ld],kg)
     if caps:return caps
