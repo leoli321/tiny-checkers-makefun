@@ -14,14 +14,14 @@ CR=[4026531840,15];MA=90000
 MP=[0]*32;KP=[0]*32
 for i in RG(32):
     r=i>>2;f=(i&3)*2+i>>2&1
-    a=[0,2,4,7,7,4,2,0][r]+3*(2<=r<6)*(2<=f<6)-(f in(0,7))
+    a=[0,1,2,4,6,9,13,0][r]+3*(2<=r<6)*(2<=f<6)-(f in(0,7))
     if r in(0,7):a+=8 if f in(2,5)else 4*(f in(3,4))
     MP[i]=a;KP[i]=3*min(f,7-f,r,7-r)-6
 def EV(b,w,k):
     s=0
     for i in RG(32):
-        if w>>i&1:s+=100+MP[31-i]+34*(k>>i&1)+3*KP[31-i]
-        if b>>i&1:s-=100+MP[i]+34*(k>>i&1)+3*KP[i]
+        if w>>i&1:s+=100+MP[31-i]+170*(k>>i&1)+3*KP[31-i]
+        if b>>i&1:s-=100+MP[i]+170*(k>>i&1)+3*KP[i]
     return s
 def GL(us,th,kk,stm):
     o=us|th;cw=CR[stm];caps=[]
