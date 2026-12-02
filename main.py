@@ -1,8 +1,7 @@
 import json,os,sys,urllib.request as U
-E=os.environ.get('MAKEFUN_ENV_URL')or exit(1)
+E=os.environ.get('MAKEFUN_ENV_URL')or sys.exit(1)
 def P(p,b):
-    try:return json.load(U.urlopen(U.Request(E+p,bytes(json.dumps(b)),'content-type:application/json')))
-    except Exception:exit(0)
+    return json.load(U.urlopen(U.Request(E+p,json.dumps(b).encode(),{'content-type':'application/json'})))
 AB="abcdefgh"
 ST=[-1]*128;JU=[-1]*128
 for q in range(32):
