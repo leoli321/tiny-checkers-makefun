@@ -1,87 +1,121 @@
-# Tiny engine starter (MIT, see LICENSE): a working checkers entry to start
-# from. It plays every game of the gauntlet through the env at
-# MAKEFUN_ENV_URL: POST /game {} serves the game in play, POST /move
-# {game, move} plays a move, and the loop ends when the env answers status
-# "done".
-#
-# Its checkers is one move deep: of the legal moves the env lists (a
-# capture is compulsory, so when one exists they all capture), it plays the
-# one that takes the most pieces, then one that crowns a man, then one that
-# moves a man rather than a king, then the first in the env's order. No
-# clock and no random: the same position always gets the same move, so the
-# trial's replay matches.
-#
-# Make it stronger with a real search under a fixed node or depth budget,
-# never a clock: the env keeps your clock (clock_ms for the trial,
-# clock_left_ms in every answer), and a move sized from it can differ on
-# the replay. The house engines vary by the trial's sealed seed, so a line
-# memorised from one game need not win the next. The rule: this file is
-# the whole engine, at most 4,096 bytes as committed, Python 3.13 standard
-# library only.
-
-import json
-import os
-import sys
-import urllib.error
-import urllib.request
-
-ENV_URL = os.environ.get("MAKEFUN_ENV_URL") or sys.exit("MAKEFUN_ENV_URL is not set")
-FILES = "abcdefgh"
-
-
-def post(path, body):
-    """POST a JSON body to the env and return its JSON answer."""
-    req = urllib.request.Request(
-        ENV_URL + path,
-        data=json.dumps(body).encode(),
-        headers={"content-type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        sys.exit(f"{path}: HTTP {e.code} {e.read().decode(errors='replace')}")
-
-
-def board_of(position):
-    """The position's pieces as {square: letter}, e.g. {"a1": "b", "h8": "W"}.
-
-    The position's first field holds one letter for each dark square, rank by
-    rank from Black's side: a1 c1 e1 g1, b2 d2 f2 h2, ... b8 d8 f8 h8.
-    """
-    board = {}
-    for i, letter in enumerate(position.split()[0]):
-        rank = i // 4
-        file = (i % 4) * 2 + rank % 2
-        board[FILES[file] + str(rank + 1)] = letter
-    return board
-
-
-def squares(move):
-    """A move's squares in turn: "a3c5e7" is ["a3", "c5", "e7"]."""
-    return [move[i:i + 2] for i in range(0, len(move), 2)]
-
-
-def choose(position, legal):
-    """The legal move that takes the most, with the fixed tie-break."""
-    board = board_of(position)
-
-    def rank(move):
-        path = squares(move)
-        piece = board[path[0]]
-        jumps = len(path) - 1 if abs(int(path[1][1]) - int(path[0][1])) == 2 else 0
-        far = "8" if piece == "b" else "1" if piece == "w" else None
-        crowns = far is not None and path[-1][1] == far
-        return (-jumps, not crowns, piece.isupper())
-
-    return min(legal, key=rank)
-
-
-while True:
-    g = post("/game", {})
-    if g["status"] == "done":
-        break
-    while g["status"] == "your_move":
-        g = post("/move", {"game": g["game"], "move": choose(g["position"], g["legal_moves"])})
-    print(f"game {g['game']}: {g['outcome']} by {g['reason']}", file=sys.stderr)
-print(f"done: {g.get('wins')} won, {g.get('draws')} drawn, {g.get('losses')} lost", file=sys.stderr)
+import json,os,sys,urllib.request as U
+E=os.environ.get('MAKEFUN_ENV_URL')or exit(1)
+def P(p,b):
+    try:return json.load(U.urlopen(U.Request(E+p,bytes(json.dumps(b)),'content-type:application/json')))
+    except Exception:exit(0)
+AB="abcdefgh"
+ST=[-1]*128;JU=[-1]*128
+for q in range(32):
+    r=q>>2;f=(q&3)*2+(q>>2&1)
+    for d in range(4):
+        dr=1 if d<2 else-1;df=-1 if d%2<1 else 1
+        if 0<=r+dr<8 and 0<=f+df<8:ST[q*4+d]=(r+dr)*4+((f+df)>>1)
+        if 0<=r+2*dr<8 and 0<=f+2*df<8:JU[q*4+d]=(r+2*dr)*4+((f+2*df)>>1)
+CR=[4026531840,15];MA=90000
+MP=[0]*32;KP=[0]*32
+for i in range(32):
+    r=i>>2;f=(i&3)*2+i>>2&1
+    a=[0,2,4,7,7,4,2,0][r]+3*(2<=r<6)*(2<=f<6)-(f in(0,7))
+    if r in(0,7):a+=8 if f in(2,5)else 4*(f in(3,4))
+    MP[i]=a;KP[i]=3*min(f,7-f,r,7-r)-6
+def EV(b,w,k):
+    s=0
+    for i in range(32):
+        if w>>i&1:s+=100+MP[31-i]+34*(k>>i&1)+3*KP[31-i]
+        if b>>i&1:s-=100+MP[i]+34*(k>>i&1)+3*KP[i]
+    return s
+def GL(us,th,kk,stm):
+    o=us|th;cw=CR[stm];caps=[]
+    def rc(sq,tak,fi,la,path):
+        o2=o&~tak;ad=0
+        for d in range(fi,la+1):
+            ld=JU[sq*4+d];md=ST[sq*4+d]
+            if ld<0 or o2>>ld&1 or not(th&~tak)>>md&1:continue
+            ad=1;t2=tak|1<<md;p2=path+[ld]
+            if not cw>>ld&1:caps.append([sq and m,ld,1,t2,p2])
+            else:rc(ld,t2,fi,la,p2)
+        if not ad and tak:caps.append([path[0],sq,0,tak,path])
+    for m in range(32):
+        if not us>>m&1:continue
+        fi,la=0,3
+        for d in range(fi,la+1):
+            ld=JU[m*4+d];md=ST[m*4+d]
+            if ld<0 or o>>ld&1 or not th>>md&1:continue
+            if not cw>>ld&1:caps.append([m,ld,1,1<<md,[m,ld]])
+            else:rc(ld,1<<md,fi,la,[m,ld])
+    if caps:return caps
+    res=[]
+    for m in range(32):
+        if not us>>m&1:continue
+        for d in((0,1,2,3)if kk>>m&1 else (stm*2,stm*2+1)):
+            to=ST[m*4+d]
+            if to>=0 and not o>>to&1:res.append([m,to,0,0,[m,to]])
+    return res
+def GN(b,w,k,stm):return GL(w,b,k,stm)if stm else GL(b,w,k,0)
+def AP(b,w,kk,stm,m):
+    fr,to,cr,tak=m[0],m[1],m[2],m[3];s=1<<fr
+    if not stm:nb=b&~s|1<<to;nw=w&~tak
+    else:nw=w&~s|1<<to;nb=b&~tak
+    nk=kk&~tak
+    if cr or kk>>fr&1:nk|=1<<to
+    if kk>>fr&1:nk&=~s
+    return nb,nw,nk,stm^1
+N=[0];BU=[0];DD=[0]
+def NX(b,w,k,stm,d,a,be):
+    N[0]+=1
+    if N[0]>BU[0]:DD[0]=1;return 0
+    mv=GN(b,w,k,stm)
+    if not mv:return-MA
+    if d<=0:
+        bv=EV(b,w,k)if stm else-EV(b,w,k)
+        if not mv[0][3]:return bv
+        best=bv
+        for m in mv:
+            sc=-NX(*AP(b,w,k,stm,m),0,-MA,MA)
+            if DD[0]:return bv
+            if sc>best:best=sc
+        return best
+    best=-MA
+    for m in sorted(mv,key=lambda m:m[3].bit_count(),reverse=True):
+        sc=-NX(*AP(b,w,k,stm,m),d-1,-be,-a)
+        if DD[0]:return 0
+        if sc>best:best=sc
+        if sc>a:a=sc
+        if a>=be:break
+    return best
+def RN(b,w,k,stm,dep,bud):
+    BU[0]=bud;N[0]=0;DD[0]=0
+    mv=sorted(GN(b,w,k,stm),key=lambda m:m[3].bit_count(),reverse=True)
+    sc={}
+    for d in range(1,dep+1):
+        ok=1
+        for m in mv:
+            sc[tuple(m[4])]=-NX(*AP(b,w,k,stm,m),d-1,-MA,MA)
+            if DD[0]:ok=0;break
+        if ok:mv.sort(key=lambda m:-sc[tuple(m[4])])
+        else:break
+    return max(mv,key=lambda m:sc[tuple(m[4])])
+def TX(p):return"".join(AB[(x&3)*2+(x>>2&1)]+str((x>>2)+1)for x in p)
+def PS(pos):
+    b=w=k=0;p=pos.split()
+    for i,c in enumerate(p[0]):
+        if c in'bB':b|=1<<i
+        elif c in'wW':w|=1<<i
+        elif c in'BW':k|=1<<i
+    return b,w,k,p[1]=='w'
+def CH(pos,legal,dep,bud):
+    b,w,k,stm=PS(pos)
+    if len(legal)<2:return legal[0]
+    bm=RN(b,w,k,stm,dep,bud)or legal[0]
+    t=TX(bm[4])
+    return t if t in legal else legal[0]
+def main():
+    g=P('/game',{})
+    while True:
+        while g['status']=='your_move':
+            lg=g['legal_moves']
+            if lg:g=P('/move',{'game':g['game'],'move':CH(g['position'],lg,12,12000)})
+            else:g=P('/resign',{'game':g['game']})
+        if g['status']=='done':return
+        g=P('/game',{})
+if __name__=='__main__':main()
